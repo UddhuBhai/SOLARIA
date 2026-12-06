@@ -1,0 +1,19 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Environment variables
+.env
+
+# Testing
+.pytest_cache/
+.coverage
+
+# Generated files
+output/gifs/
+output/snapshots/
+
+# IDE
+.vscode/
