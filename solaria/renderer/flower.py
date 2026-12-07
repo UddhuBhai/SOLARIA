@@ -1,98 +1,114 @@
 
 from pathlib import Path
-from PIL import Image, ImageDraw
 import math
 import random
 
+from PIL import Image, ImageDraw, ImageFilter
+
 
 # ============================================================
-# SOLARIA — THE SIGNATURE BLOOM v0.5
+# SOLARIA v0.6 — THE CELESTIAL BLOOM
 # ============================================================
 
-WIDTH = 144
-HEIGHT = 144
+WIDTH = 160
+HEIGHT = 160
 SCALE = 4
 
-CX = 72
-CY = 49
+CX = 80
+CY = 51
 
-OUTPUT = Path("output/previews/solaria_v05.png")
+OUTPUT = Path("output/previews/solaria_v06.png")
+
+SEED = 604
 
 
 # ============================================================
-# COLOUR PALETTE
+# PALETTE
 # ============================================================
 
-PALETTE = {
-    # Atmosphere
-    "night_top": (12, 18, 38),
-    "night_bottom": (27, 42, 69),
-    "gold_glow": (181, 113, 43),
-    "star": (255, 235, 166),
-    "star_dim": (137, 158, 190),
-    "firefly": (255, 211, 105),
+P = {
+    # Night atmosphere
+    "sky_top": (10, 15, 34),
+    "sky_mid": (19, 29, 54),
+    "sky_bottom": (30, 45, 70),
+    "halo": (174, 105, 38),
+    "halo_soft": (91, 66, 55),
 
-    # Petals — v0.4
-    "petal_outline": "#A84F20",
-    "petal_shadow": "#C56C24",
-    "petal_base": "#E9972F",
-    "petal_light": "#F8B943",
-    "petal_highlight": "#FFDA72",
-    "petal_cream": "#FFEBAA",
+    # Stars and magic
+    "star": (255, 239, 183),
+    "star_white": (218, 231, 255),
+    "star_blue": (133, 160, 201),
+    "pollen": (255, 202, 91),
+    "pollen_light": (255, 229, 145),
 
-    # Flower core — v0.3
-    "core_outline": "#281A19",
-    "core_shadow": "#3C261D",
-    "core_mid": "#68442B",
-    "seed_dark": "#70472D",
-    "seed_mid": "#A87543",
-    "seed_light": "#D1A16C",
+    # Petal shadows and outlines
+    "petal_outline": (117, 54, 26),
+    "petal_deep": (153, 69, 26),
+    "petal_shadow": (190, 91, 26),
+
+    # Petal body
+    "petal_dark": (211, 112, 29),
+    "petal_base": (232, 143, 39),
+    "petal_gold": (248, 174, 54),
+    "petal_light": (255, 202, 91),
+    "petal_highlight": (255, 224, 137),
+    "petal_cream": (255, 239, 178),
+
+    # Flower centre
+    "core_outline": (39, 25, 22),
+    "core_outer": (64, 39, 27),
+    "core_shadow": (82, 51, 31),
+    "core_base": (112, 73, 41),
+    "core_mid": (139, 94, 53),
+    "core_light": (166, 119, 69),
+
+    "seed_dark": (91, 55, 32),
+    "seed_mid": (137, 91, 52),
+    "seed_bright": (177, 124, 73),
+    "seed_glint": (218, 166, 105),
 
     # Stem
-    "stem_outline": "#1D3B2D",
-    "stem_base": "#39744A",
-    "stem_light": "#669A58",
+    "stem_outline": (23, 53, 39),
+    "stem_shadow": (35, 79, 51),
+    "stem_base": (54, 111, 64),
+    "stem_light": (83, 145, 76),
+    "stem_glint": (133, 175, 99),
 
     # Leaves
-    "leaf_outline": "#203F31",
-    "leaf_shadow": "#2D5B3E",
-    "leaf_base": "#438052",
-    "leaf_light": "#6F9F5C",
-    "leaf_highlight": "#A6C777",
+    "leaf_outline": (23, 55, 41),
+    "leaf_shadow": (34, 82, 53),
+    "leaf_dark": (46, 105, 62),
+    "leaf_base": (65, 135, 73),
+    "leaf_light": (105, 164, 88),
+    "leaf_highlight": (158, 193, 115),
 }
 
 
 # ============================================================
-# HELPER FUNCTIONS
+# GEOMETRY HELPERS
 # ============================================================
 
-def mix_color(a, b, amount):
-    """Blend two RGB colours."""
-
-    return tuple(
-        int(a[i] * (1 - amount) + b[i] * amount)
-        for i in range(3)
-    )
-
-
-def rotate_point(cx, cy, angle, x, y):
-    """Rotate a point around a central origin."""
-
+def rotate_point(angle, x, y):
     radians = math.radians(angle)
 
     cosine = math.cos(radians)
     sine = math.sin(radians)
 
     return (
-        round(cx + x * cosine - y * sine),
-        round(cy + x * sine + y * cosine),
+        round(CX + x * cosine - y * sine),
+        round(CY + x * sine + y * cosine),
     )
 
 
-def cubic_bezier(p0, p1, p2, p3, steps=12):
-    """Generate points along a cubic Bezier curve."""
+def radial_polygon(points, angle):
+    return [
+        rotate_point(angle, x, y)
+        for x, y in points
+    ]
 
-    points = []
+
+def bezier(p0, p1, p2, p3, steps=12):
+    result = []
 
     for i in range(steps + 1):
         t = i / steps
@@ -112,490 +128,748 @@ def cubic_bezier(p0, p1, p2, p3, steps=12):
             + t**3 * p3[1]
         )
 
-        points.append((round(x), round(y)))
+        result.append((round(x), round(y)))
 
-    return points
+    return result
+
+
+def interpolate_color(a, b, t):
+    return tuple(
+        round(a[i] * (1 - t) + b[i] * t)
+        for i in range(3)
+    )
 
 
 # ============================================================
-# BACKGROUND AND ATMOSPHERE
+# BACKGROUND
 # ============================================================
 
-def draw_background(image):
-    """Create a midnight gradient with soft golden illumination."""
+def draw_background():
+    image = Image.new(
+        "RGB",
+        (WIDTH, HEIGHT)
+    )
 
     pixels = []
 
     for y in range(HEIGHT):
-        vertical = y / (HEIGHT - 1)
+        t = y / (HEIGHT - 1)
 
-        for x in range(WIDTH):
-
-            base = mix_color(
-                PALETTE["night_top"],
-                PALETTE["night_bottom"],
-                vertical
+        if t < 0.55:
+            base = interpolate_color(
+                P["sky_top"],
+                P["sky_mid"],
+                t / 0.55
+            )
+        else:
+            base = interpolate_color(
+                P["sky_mid"],
+                P["sky_bottom"],
+                (t - 0.55) / 0.45
             )
 
-            # Soft radial golden glow
-            dx = (x - CX) / 1.15
+        for x in range(WIDTH):
+            dx = (x - CX) / 1.1
             dy = y - CY
 
             distance = math.sqrt(dx * dx + dy * dy)
 
-            glow = max(0, 1 - distance / 76) ** 2
-            glow *= 0.25
+            glow = max(0, 1 - distance / 83) ** 2
+            glow *= 0.29
 
-            color = mix_color(
-                base,
-                PALETTE["gold_glow"],
-                glow
+            pixels.append(
+                interpolate_color(
+                    base,
+                    P["halo"],
+                    glow
+                )
             )
-
-            pixels.append(color)
 
     image.putdata(pixels)
 
-    draw = ImageDraw.Draw(image)
-    rng = random.Random(410)
+    # Add a second, soft atmospheric halo.
+    glow_layer = Image.new(
+        "RGBA",
+        (WIDTH, HEIGHT),
+        (0, 0, 0, 0)
+    )
 
-    # Distant stars
-    for _ in range(48):
+    glow_draw = ImageDraw.Draw(glow_layer)
 
-        x = rng.randint(4, WIDTH - 5)
-        y = rng.randint(5, HEIGHT - 5)
+    glow_draw.ellipse(
+        (CX - 54, CY - 54, CX + 54, CY + 54),
+        fill=(255, 163, 57, 28)
+    )
 
-        # Keep the central flower area clear
-        if (x - CX) ** 2 + (y - CY) ** 2 < 49 ** 2:
+    glow_layer = glow_layer.filter(
+        ImageFilter.GaussianBlur(12)
+    )
+
+    image = Image.alpha_composite(
+        image.convert("RGBA"),
+        glow_layer
+    ).convert("RGB")
+
+    return image
+
+
+def draw_stars(draw):
+    rng = random.Random(610)
+
+    for _ in range(68):
+        x = rng.randint(3, WIDTH - 4)
+        y = rng.randint(4, HEIGHT - 4)
+
+        if (x - CX) ** 2 + (y - CY) ** 2 < 54 ** 2:
             continue
 
-        color = (
-            PALETTE["star"]
-            if rng.random() > 0.35
-            else PALETTE["star_dim"]
-        )
+        color = rng.choice([
+            P["star"],
+            P["star_blue"],
+            P["star_white"],
+        ])
 
-        size = 2 if rng.random() > 0.85 else 1
+        size = rng.choices(
+            [1, 2],
+            weights=[8, 2]
+        )[0]
 
         draw.rectangle(
             (x, y, x + size - 1, y + size - 1),
             fill=color
         )
 
-    # Decorative cross-shaped stars
+    # A handful of brighter celestial stars.
     for x, y in [
-        (20, 28),
-        (119, 22),
-        (17, 104),
-        (124, 99)
+        (23, 31),
+        (132, 29),
+        (15, 111),
+        (144, 104),
+        (29, 135),
+        (125, 128),
     ]:
+        draw.line(
+            (x - 2, y, x + 2, y),
+            fill=P["star_blue"]
+        )
+
+        draw.line(
+            (x, y - 2, x, y + 2),
+            fill=P["star_blue"]
+        )
 
         draw.point(
             (x, y),
-            fill=PALETTE["star"]
+            fill=P["star_white"]
         )
-
-        draw.point(
-            (x - 1, y),
-            fill=PALETTE["star_dim"]
-        )
-
-        draw.point(
-            (x + 1, y),
-            fill=PALETTE["star_dim"]
-        )
-
-        draw.point(
-            (x, y - 1),
-            fill=PALETTE["star_dim"]
-        )
-
-        draw.point(
-            (x, y + 1),
-            fill=PALETTE["star_dim"]
-        )
-
-
-def draw_fireflies(draw):
-    """Add subtle magical particles around the flower."""
-
-    particles = [
-        (22, 68, 1),
-        (116, 77, 1),
-        (29, 116, 2),
-        (111, 112, 1),
-        (13, 82, 1),
-        (130, 55, 1),
-    ]
-
-    for x, y, size in particles:
-
-        draw.rectangle(
-            (x, y, x + size, y + size),
-            fill=PALETTE["firefly"]
-        )
-
-        if size == 2:
-            draw.point(
-                (x - 1, y + 1),
-                fill=PALETTE["star_dim"]
-            )
 
 
 # ============================================================
-# PETALS — VERSION 0.4 DESIGN
+# PETAL CONSTRUCTION
 # ============================================================
 
-def make_petal_outline(length, half_width):
-    """Construct a broad organic petal using Bezier curves."""
+def petal_shape(length, width):
+    """
+    Local petal shape.
+    The centre of the flower is at local coordinate 0, 0.
+    """
 
-    base_x = 14
-    tip_x = length
+    root = 15
 
-    upper = cubic_bezier(
-        (base_x, -half_width * 0.55),
-        (base_x + 5, -half_width * 1.15),
-        (tip_x - 8, -half_width * 0.85),
-        (tip_x, 0),
-        steps=10
+    upper = bezier(
+        (root, -width * 0.45),
+        (root + 5, -width * 1.05),
+        (length - 10, -width * 0.95),
+        (length, 0),
+        12
     )
 
-    lower = cubic_bezier(
-        (tip_x, 0),
-        (tip_x - 7, half_width * 0.85),
-        (base_x + 5, half_width * 1.10),
-        (base_x, half_width * 0.55),
-        steps=10
+    lower = bezier(
+        (length, 0),
+        (length - 9, width * 0.95),
+        (root + 5, width * 1.05),
+        (root, width * 0.45),
+        12
     )
 
     return upper + lower[1:]
 
 
-def transform_petal(points, angle):
-    """Rotate a petal around the flower centre."""
+def draw_single_petal(draw, angle, length, width, layer, variation):
+    shape = petal_shape(length, width)
 
-    return [
-        rotate_point(CX, CY, angle, x, y)
-        for x, y in points
-    ]
-
-
-def draw_petal(draw, angle, length, width):
-    """Draw one broad, layered and illuminated sunflower petal."""
-
-    outline = make_petal_outline(
-        length,
-        width
-    )
-
-    # Outer petal silhouette
+    # Outer silhouette.
     draw.polygon(
-        transform_petal(outline, angle),
-        fill=PALETTE["petal_outline"]
+        radial_polygon(shape, angle),
+        fill=P["petal_outline"]
     )
 
-    # Main petal surface
-    inner = make_petal_outline(
+    # Inset body.
+    inner_shape = petal_shape(
         length - 2,
-        width * 0.79
+        width * 0.83
     )
 
     draw.polygon(
-        transform_petal(inner, angle),
-        fill=PALETTE["petal_base"]
+        radial_polygon(inner_shape, angle),
+        fill=P["petal_base"]
     )
 
-    # Darker base where petals meet the core
-    base_points = [
-        rotate_point(CX, CY, angle, 15, -width * 0.48),
-        rotate_point(CX, CY, angle, 24, -width * 0.36),
-        rotate_point(CX, CY, angle, 24, width * 0.36),
-        rotate_point(CX, CY, angle, 15, width * 0.48),
+    # Inner body colour varies slightly by layer.
+    if layer == 0:
+        body = P["petal_dark"]
+        light = P["petal_gold"]
+    elif layer == 1:
+        body = P["petal_base"]
+        light = P["petal_light"]
+    else:
+        body = P["petal_gold"]
+        light = P["petal_highlight"]
+
+    draw.polygon(
+        radial_polygon(
+            petal_shape(length - 5, width * 0.58),
+            angle
+        ),
+        fill=body
+    )
+
+    # Dark base shadow.
+    base = [
+        (15, -width * 0.48),
+        (23, -width * 0.42),
+        (26, 0),
+        (23, width * 0.42),
+        (15, width * 0.48),
     ]
 
     draw.polygon(
-        base_points,
-        fill=PALETTE["petal_shadow"]
+        radial_polygon(base, angle),
+        fill=P["petal_shadow"]
     )
 
-    # Golden upper highlight
-    highlight = cubic_bezier(
-        (19, -1),
-        (25, -width * 0.48),
-        (length - 11, -width * 0.37),
-        (length - 5, -1),
-        steps=8
+    # Central golden ridge.
+    ridge = bezier(
+        (19, 0),
+        (27, -width * 0.13),
+        (length - 13, -width * 0.13),
+        (length - 5, 0),
+        9
     )
 
     draw.line(
-        transform_petal(highlight, angle),
-        fill=PALETTE["petal_highlight"],
+        radial_polygon(ridge, angle),
+        fill=light,
         width=1
     )
 
-    # Small highlight near the tip
-    tip = rotate_point(
-        CX,
-        CY,
-        angle,
-        length - 5,
-        -1
+    # Upper edge highlight.
+    upper_ridge = bezier(
+        (21, -width * 0.32),
+        (31, -width * 0.72),
+        (length - 15, -width * 0.62),
+        (length - 7, -1),
+        8
     )
 
-    draw.point(
-        tip,
-        fill=PALETTE["petal_cream"]
+    draw.line(
+        radial_polygon(upper_ridge, angle),
+        fill=P["petal_highlight"],
+        width=1
     )
 
+    # Small pixel clusters near the tip.
+    tip_details = [
+        (length - 7, -1),
+        (length - 11, -2),
+        (length - 14, -1),
+    ]
 
-def draw_petals(draw):
-    """Create overlapping rear and front petal layers."""
-
-    rng = random.Random(804)
-
-    # Rear layer: longer and slightly narrower petals
-    rear_count = 20
-
-    for i in range(rear_count):
-
-        angle = (
-            i * (360 / rear_count)
-            + rng.uniform(-3, 3)
-        )
-
-        draw_petal(
-            draw,
+    for index, point in enumerate(tip_details):
+        transformed = rotate_point(
             angle,
-            length=rng.randint(39, 45),
-            width=rng.randint(6, 8)
+            point[0],
+            point[1]
         )
 
-    # Front layer: shorter and broader petals
-    front_count = 18
-
-    for i in range(front_count):
-
-        angle = (
-            i * (360 / front_count)
-            + 10
-            + rng.uniform(-3, 3)
+        color = (
+            P["petal_cream"]
+            if index == 0
+            else P["petal_light"]
         )
 
-        draw_petal(
-            draw,
-            angle,
-            length=rng.randint(34, 40),
-            width=rng.randint(7, 10)
-        )
-
-
-# ============================================================
-# FLOWER CORE — VERSION 0.3 DESIGN
-# ============================================================
-
-def draw_core(draw):
-    """Restore the softer, less crowded v0.3 seed arrangement."""
-
-    # Outer dark rim
-    draw.ellipse(
-        (CX - 22, CY - 22, CX + 22, CY + 22),
-        fill=PALETTE["core_outline"]
-    )
-
-    # Inner shadow
-    draw.ellipse(
-        (CX - 20, CY - 20, CX + 20, CY + 20),
-        fill=PALETTE["core_shadow"]
-    )
-
-    # Main seed surface
-    draw.ellipse(
-        (CX - 18, CY - 18, CX + 18, CY + 18),
-        fill=PALETTE["core_mid"]
-    )
-
-    # Fibonacci-inspired seed distribution
-    golden_angle = 137.5
-
-    for i in range(125):
-
-        angle = i * golden_angle
-
-        radius = 17 * math.sqrt(
-            (i + 0.5) / 125
-        )
-
-        x = round(
-            CX + math.cos(math.radians(angle)) * radius
-        )
-
-        y = round(
-            CY + math.sin(math.radians(angle)) * radius
-        )
-
-        # Keep seeds inside the circular surface
-        if (x - CX) ** 2 + (y - CY) ** 2 > 17 ** 2:
-            continue
-
-        if i % 9 == 0:
-            color = PALETTE["seed_light"]
-
-        elif i % 3 == 0:
-            color = PALETTE["seed_mid"]
-
-        else:
-            color = PALETTE["seed_dark"]
-
-        draw.rectangle(
-            (x, y, x + 1, y + 1),
+        draw.point(
+            transformed,
             fill=color
         )
 
-    # Gentle upper-left reflection
+    # Fine decorative side veins.
+    if layer != 0:
+        vein_a = bezier(
+            (24, -1),
+            (32, -width * 0.2),
+            (length - 18, -width * 0.25),
+            (length - 10, -2),
+            7
+        )
+
+        draw.line(
+            radial_polygon(vein_a, angle),
+            fill=P["petal_gold"],
+            width=1
+        )
+
+    # Natural shadow notch along one side.
+    if variation % 3 == 0:
+        notch = rotate_point(
+            angle,
+            length - 12,
+            width * 0.38
+        )
+
+        draw.point(
+            notch,
+            fill=P["petal_deep"]
+        )
+
+
+def draw_petal_layer(draw, count, angle_offset, length_range,
+                     width_range, layer, seed):
+
+    rng = random.Random(seed)
+
+    for i in range(count):
+        angle = (
+            i * (360 / count)
+            + angle_offset
+            + rng.uniform(-3.5, 3.5)
+        )
+
+        length = rng.randint(*length_range)
+        width = rng.randint(*width_range)
+
+        draw_single_petal(
+            draw,
+            angle,
+            length,
+            width,
+            layer,
+            i
+        )
+
+
+def draw_petals(draw):
+    # Layer 1: long outer petals.
+    draw_petal_layer(
+        draw,
+        count=22,
+        angle_offset=0,
+        length_range=(44, 49),
+        width_range=(7, 9),
+        layer=0,
+        seed=601
+    )
+
+    # Layer 2: overlapping middle petals.
+    draw_petal_layer(
+        draw,
+        count=19,
+        angle_offset=9,
+        length_range=(38, 44),
+        width_range=(8, 10),
+        layer=1,
+        seed=602
+    )
+
+    # Layer 3: smaller inner petals.
+    draw_petal_layer(
+        draw,
+        count=15,
+        angle_offset=18,
+        length_range=(31, 37),
+        width_range=(6, 8),
+        layer=2,
+        seed=603
+    )
+
+
+# ============================================================
+# SUNFLOWER CORE
+# ============================================================
+
+def draw_core(draw):
+    # Layered circular silhouette.
+    draw.ellipse(
+        (CX - 24, CY - 24, CX + 24, CY + 24),
+        fill=P["core_outline"]
+    )
+
+    draw.ellipse(
+        (CX - 22, CY - 22, CX + 22, CY + 22),
+        fill=P["core_outer"]
+    )
+
+    draw.ellipse(
+        (CX - 20, CY - 20, CX + 20, CY + 20),
+        fill=P["core_shadow"]
+    )
+
+    draw.ellipse(
+        (CX - 18, CY - 18, CX + 18, CY + 18),
+        fill=P["core_base"]
+    )
+
+    # Inner warm surface.
+    draw.ellipse(
+        (CX - 15, CY - 15, CX + 15, CY + 15),
+        fill=P["core_mid"]
+    )
+
+    # Dense sunflower seed distribution.
+    golden_angle = 137.507764
+    seed_count = 330
+
+    for i in range(seed_count):
+        angle = math.radians(i * golden_angle)
+
+        radius = 17.3 * math.sqrt(
+            (i + 0.5) / seed_count
+        )
+
+        x = round(
+            CX + math.cos(angle) * radius
+        )
+
+        y = round(
+            CY + math.sin(angle) * radius
+        )
+
+        distance_squared = (
+            (x - CX) ** 2
+            + (y - CY) ** 2
+        )
+
+        if distance_squared > 17 ** 2:
+            continue
+
+        if i % 17 == 0:
+            color = P["seed_glint"]
+
+        elif i % 7 == 0:
+            color = P["seed_bright"]
+
+        elif i % 3 == 0:
+            color = P["seed_mid"]
+
+        else:
+            color = P["seed_dark"]
+
+        # Vary seed shape to create more organic texture.
+        if i % 5 == 0:
+            draw.rectangle(
+                (x, y, x + 2, y + 1),
+                fill=color
+            )
+        else:
+            draw.point(
+                (x, y),
+                fill=color
+            )
+
+    # Additional scattered light flecks.
+    rng = random.Random(615)
+
+    for _ in range(55):
+        angle = rng.uniform(0, math.tau)
+        radius = rng.uniform(3, 16)
+
+        x = round(CX + math.cos(angle) * radius)
+        y = round(CY + math.sin(angle) * radius)
+
+        if rng.random() > 0.5:
+            color = P["seed_glint"]
+        else:
+            color = P["seed_bright"]
+
+        draw.point(
+            (x, y),
+            fill=color
+        )
+
+    # Small spiral accents around the seed surface.
+    for direction in (-1, 1):
+        points = []
+
+        for i in range(30):
+            t = i / 29
+            angle = direction * (t * 3.8) + 0.4
+            radius = 3 + t * 13
+
+            x = round(CX + math.cos(angle) * radius)
+            y = round(CY + math.sin(angle) * radius)
+
+            points.append((x, y))
+
+        draw.line(
+            points,
+            fill=P["core_light"],
+            width=1
+        )
+
+    # Highlight on the upper-left rim.
     draw.line(
         [
-            (CX - 12, CY - 14),
-            (CX - 7, CY - 17),
-            (CX - 2, CY - 17)
+            (CX - 14, CY - 17),
+            (CX - 9, CY - 20),
+            (CX - 3, CY - 20),
         ],
-        fill=PALETTE["seed_light"],
+        fill=P["seed_glint"],
         width=1
     )
 
 
 # ============================================================
-# STEM AND FOLIAGE — VERSION 0.4 DESIGN
+# STEM
 # ============================================================
 
 def draw_stem(draw):
-    """Create a gently curved and shaded stem."""
-
-    stem_points = [
-        (72, 67),
-        (71, 81),
-        (72, 98),
-        (70, 119),
-        (70, 137),
+    points = [
+        (80, 70),
+        (79, 84),
+        (80, 101),
+        (78, 121),
+        (78, 144),
     ]
 
-    # Dark outer silhouette
+    # Dark outer structure.
     draw.line(
-        stem_points,
-        fill=PALETTE["stem_outline"],
-        width=8
+        points,
+        fill=P["stem_outline"],
+        width=9
     )
 
-    # Main stem
+    # Main green stem.
     draw.line(
-        stem_points,
-        fill=PALETTE["stem_base"],
-        width=4
+        points,
+        fill=P["stem_base"],
+        width=5
     )
 
-    # Light along the stem
+    # Shaded left side.
     draw.line(
         [
-            (70, 83),
-            (71, 98),
-            (69, 117)
+            (78, 76),
+            (77, 94),
+            (78, 114),
+            (76, 138),
         ],
-        fill=PALETTE["stem_light"],
+        fill=P["stem_shadow"],
+        width=2
+    )
+
+    # Bright right edge.
+    draw.line(
+        [
+            (81, 80),
+            (81, 100),
+            (79, 120),
+            (79, 139),
+        ],
+        fill=P["stem_light"],
         width=1
     )
 
+    # Tiny stem highlights.
+    for x, y in [
+        (80, 91),
+        (79, 106),
+        (78, 126),
+    ]:
+        draw.point(
+            (x, y),
+            fill=P["stem_glint"]
+        )
 
-def draw_leaf(draw, points, vein_points, highlight_points):
-    """Draw a layered leaf with veins and highlights."""
 
-    # Outer silhouette
+# ============================================================
+# LEAVES
+# ============================================================
+
+def draw_leaf(draw, points, vein, branches, highlights):
+    # Outer silhouette.
     draw.polygon(
         points,
-        fill=PALETTE["leaf_outline"]
+        fill=P["leaf_outline"]
     )
 
-    # Inner leaf surface
+    # Main body.
     draw.polygon(
         points[1:-1],
-        fill=PALETTE["leaf_shadow"]
+        fill=P["leaf_dark"]
     )
 
-    # Main green edge
+    # Lower shadow.
+    draw.polygon(
+        [
+            points[0],
+            points[-2],
+            points[-1],
+            points[0],
+        ],
+        fill=P["leaf_shadow"]
+    )
+
+    # Main surface highlight.
     draw.line(
         points[1:-1],
-        fill=PALETTE["leaf_base"],
+        fill=P["leaf_base"],
         width=2
     )
 
-    # Central vein
+    # Main vein.
     draw.line(
-        vein_points,
-        fill=PALETTE["leaf_light"],
+        vein,
+        fill=P["leaf_light"],
         width=2
     )
 
-    # Smaller vein highlights
-    for point in highlight_points:
-
+    # Branching veins.
+    for branch in branches:
         draw.line(
-            point,
-            fill=PALETTE["leaf_highlight"],
+            branch,
+            fill=P["leaf_base"],
+            width=1
+        )
+
+    # Bright vein details.
+    for highlight in highlights:
+        draw.line(
+            highlight,
+            fill=P["leaf_highlight"],
             width=1
         )
 
 
 def draw_foliage(draw):
-    """Create two asymmetrical leaves."""
-
-    # Left leaf: broad and slightly drooping
+    # Left leaf.
     draw_leaf(
         draw,
-        [
-            (71, 91),
-            (61, 82),
-            (48, 76),
-            (36, 76),
-            (29, 82),
-            (35, 91),
-            (48, 98),
-            (63, 98),
+        points=[
+            (78, 100),
+            (68, 91),
+            (54, 83),
+            (42, 82),
+            (32, 87),
+            (34, 96),
+            (45, 104),
+            (61, 108),
+            (75, 108),
         ],
-        [
-            (68, 94),
-            (53, 87),
-            (39, 80),
-            (33, 80),
+        vein=[
+            (77, 105),
+            (61, 98),
+            (45, 89),
+            (36, 87),
         ],
-        [
-            ((51, 85), (47, 82)),
-            ((44, 88), (40, 85)),
-            ((58, 92), (54, 89)),
+        branches=[
+            [(60, 98), (58, 91)],
+            [(53, 95), (48, 91)],
+            [(47, 91), (45, 86)],
+            [(66, 101), (62, 104)],
+        ],
+        highlights=[
+            [(39, 88), (45, 88)],
+            [(49, 94), (55, 97)],
+            [(58, 100), (64, 103)],
         ]
     )
 
-    # Right leaf: narrower and angled upwards
+    # Right leaf.
     draw_leaf(
         draw,
-        [
-            (71, 108),
-            (80, 98),
-            (94, 92),
-            (106, 93),
-            (112, 99),
-            (105, 106),
-            (91, 112),
-            (75, 114),
+        points=[
+            (79, 119),
+            (89, 109),
+            (103, 102),
+            (117, 102),
+            (126, 108),
+            (121, 117),
+            (108, 124),
+            (92, 127),
+            (81, 126),
         ],
-        [
-            (73, 109),
-            (88, 103),
-            (103, 97),
-            (109, 97),
+        vein=[
+            (81, 122),
+            (98, 115),
+            (115, 108),
+            (123, 109),
         ],
-        [
-            ((88, 101), (84, 99)),
-            ((96, 105), (92, 103)),
+        branches=[
+            [(96, 116), (92, 110)],
+            [(105, 113), (103, 107)],
+            [(112, 110), (113, 105)],
+            [(99, 117), (102, 123)],
+        ],
+        highlights=[
+            [(116, 108), (122, 108)],
+            [(103, 116), (110, 112)],
+            [(94, 120), (100, 118)],
         ]
     )
+
+
+# ============================================================
+# MAGICAL PARTICLES
+# ============================================================
+
+def draw_magic(draw):
+    rng = random.Random(630)
+
+    particles = [
+        (18, 69),
+        (136, 73),
+        (23, 118),
+        (131, 124),
+        (37, 135),
+        (116, 137),
+        (13, 92),
+        (146, 92),
+    ]
+
+    for x, y in particles:
+        size = rng.choice([1, 1, 2])
+
+        draw.rectangle(
+            (x, y, x + size, y + size),
+            fill=P["pollen"]
+        )
+
+        if size == 2:
+            draw.point(
+                (x, y),
+                fill=P["pollen_light"]
+            )
+
+    # A few floating golden motes near the petals.
+    motes = [
+        (39, 53),
+        (122, 45),
+        (31, 76),
+        (130, 82),
+        (53, 24),
+        (105, 22),
+    ]
+
+    for x, y in motes:
+        draw.point(
+            (x, y),
+            fill=P["pollen_light"]
+        )
+
+        draw.point(
+            (x + 1, y),
+            fill=P["pollen"]
+        )
 
 
 # ============================================================
@@ -603,33 +877,32 @@ def draw_foliage(draw):
 # ============================================================
 
 def create_sunflower():
-    """Generate the SOLARIA Signature Bloom v0.5."""
-
-    image = Image.new(
-        "RGB",
-        (WIDTH, HEIGHT),
-        PALETTE["night_top"]
-    )
-
-    # Background first
-    draw_background(image)
+    image = draw_background()
 
     draw = ImageDraw.Draw(image)
 
-    # Draw from back to front
+    # Draw distant atmosphere first.
+    draw_stars(draw)
+
+    # Draw the plant from back to front.
     draw_stem(draw)
     draw_foliage(draw)
-    draw_petals(draw)
-    draw_core(draw)
-    draw_fireflies(draw)
 
-    # Crisp pixel-art enlargement
+    # Three layers of detailed petals.
+    draw_petals(draw)
+
+    # Intricate seed head.
+    draw_core(draw)
+
+    # Foreground magical particles.
+    draw_magic(draw)
+
+    # Nearest-neighbour enlargement preserves pixel edges.
     image = image.resize(
         (WIDTH * SCALE, HEIGHT * SCALE),
         Image.Resampling.NEAREST
     )
 
-    # Save preview
     OUTPUT.parent.mkdir(
         parents=True,
         exist_ok=True
@@ -639,14 +912,14 @@ def create_sunflower():
 
     print()
     print("========================================")
-    print("       SOLARIA — SIGNATURE BLOOM")
+    print("       SOLARIA — CELESTIAL BLOOM")
     print("========================================")
-    print(f"Version: v0.5")
-    print(f"Canvas: {WIDTH} x {HEIGHT}")
-    print(f"Final size: {WIDTH * SCALE} x {HEIGHT * SCALE}")
-    print(f"Preview: {OUTPUT}")
+    print("Version: v0.6")
+    print(f"Base canvas: {WIDTH} x {HEIGHT}")
+    print(f"Final canvas: {WIDTH * SCALE} x {HEIGHT * SCALE}")
+    print(f"Output: {OUTPUT}")
     print("========================================")
-    print("SOLARIA is blooming!")
+    print("A new bloom has awakened.")
     print()
 
 
