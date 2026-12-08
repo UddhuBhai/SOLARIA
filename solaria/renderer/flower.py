@@ -424,30 +424,94 @@ def draw_single_petal(draw, angle, length, width, layer, variation, identity=Non
             width=1
         )
 
-    # Language-specific pixel grammar: distinct motifs, placed inside the petal.
+    # Language-specific pixel grammar. Each language has a distinct motif,
+    # rendered as deliberate pixel clusters rather than tiny generic marks.
     if identity:
         motif = identity.motif
-        for step, distance in enumerate((length * 0.48, length * 0.62, length * 0.76)):
-            offset = ((-1) ** step) * max(1, round(width * 0.16))
-            if motif == "dots":
-                pts = [(distance, offset), (distance + 2, -offset)]
-                for px, py in pts:
-                    draw.point(rotate_point(angle, px, py), fill=identity.glint)
-            elif motif == "slashes":
-                line = [(distance - 2, offset + 1), (distance + 1, -offset - 1)]
-                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
-            elif motif == "chevrons":
-                line = [(distance - 2, -2), (distance, 0), (distance - 2, 2)]
-                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
-            elif motif == "diamonds":
-                diamond = [(distance, -2), (distance + 2, 0), (distance, 2), (distance - 2, 0)]
-                draw.polygon(radial_polygon(diamond, angle), fill=identity.glint)
-            elif motif == "bars":
-                line = [(distance, -2), (distance, 2)]
-                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
-            elif motif == "waves":
-                line = [(distance - 2, 0), (distance - 1, -2), (distance + 1, 2), (distance + 2, 0)]
-                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
+        mid = round(length * 0.60)
+        span = max(2, round(width * 0.34))
+        points = []
+        lines = []
+        polygons = []
+
+        if motif == "constellation":
+            points = [(mid - 3, -span), (mid + 2, -1), (mid - 2, span)]
+            lines = [[(mid - 3, -span), (mid + 2, -1), (mid - 2, span)]]
+        elif motif == "herringbone":
+            lines = [[(mid - 3, -span), (mid, 0), (mid - 3, span)],
+                     [(mid + 1, -span), (mid + 4, 0), (mid + 1, span)]]
+        elif motif == "chevron":
+            lines = [[(mid - 4, -span), (mid, 0), (mid - 4, span),
+                      (mid + 1, 0), (mid - 4, -span)]]
+        elif motif == "ladder":
+            lines = [[(mid - 3, -span), (mid - 3, span)],
+                     [(mid + 3, -span), (mid + 3, span)],
+                     [(mid - 3, -span + 1), (mid + 3, -span + 1)],
+                     [(mid - 3, 0), (mid + 3, 0)],
+                     [(mid - 3, span - 1), (mid + 3, span - 1)]]
+        elif motif == "diamond":
+            polygons = [[(mid, -span), (mid + 3, 0), (mid, span), (mid - 3, 0)]]
+        elif motif == "trident":
+            lines = [[(mid - 3, -span), (mid, 0), (mid + 3, -span)],
+                     [(mid, 0), (mid, span)]]
+        elif motif == "circuit":
+            lines = [[(mid - 4, -span), (mid - 1, -span), (mid - 1, 0),
+                      (mid + 4, 0), (mid + 4, span)],
+                     [(mid - 1, 0), (mid - 4, span)]]
+        elif motif == "ripple":
+            lines = [[(mid - 4, -span), (mid - 2, -1), (mid, span),
+                      (mid + 2, -1), (mid + 4, -span)]]
+        elif motif == "forge":
+            polygons = [[(mid - 3, -span), (mid + 3, -span),
+                         (mid + 1, 0), (mid + 3, span), (mid - 3, span),
+                         (mid - 1, 0)]]
+        elif motif == "heart":
+            points = [(mid - 2, -span), (mid + 2, -span), (mid - 3, 0),
+                      (mid + 3, 0), (mid, span)]
+            lines = [[(mid - 2, -span), (mid - 3, 0), (mid, span),
+                      (mid + 3, 0), (mid + 2, -span)]]
+        elif motif == "wave":
+            lines = [[(mid - 4, 0), (mid - 2, -span), (mid, 0),
+                      (mid + 2, span), (mid + 4, 0)]]
+        elif motif == "flame":
+            polygons = [[(mid, -span), (mid + 3, -1), (mid + 1, span),
+                         (mid - 3, 1)]]
+        elif motif == "braid":
+            lines = [[(mid - 3, -span), (mid + 3, 0), (mid - 3, span)],
+                     [(mid + 3, -span), (mid - 3, 0), (mid + 3, span)]]
+        elif motif == "bracket":
+            lines = [[(mid + 2, -span), (mid - 2, -span), (mid - 2, span),
+                      (mid + 2, span)]]
+        elif motif == "spiral":
+            lines = [[(mid + 3, -span), (mid - 2, -span), (mid - 3, 0),
+                      (mid + 2, 0), (mid + 2, span), (mid - 3, span)]]
+        elif motif == "vine":
+            lines = [[(mid - 3, span), (mid - 1, 0), (mid + 2, -span)],
+                     [(mid - 1, 0), (mid + 3, 1)]]
+        elif motif == "branch":
+            lines = [[(mid, span), (mid, -span)],
+                     [(mid, -1), (mid - 3, -span)],
+                     [(mid, 1), (mid + 3, span)]]
+        elif motif == "grid":
+            polygons = [[(mid - 3, -span), (mid + 3, -span),
+                         (mid + 3, span), (mid - 3, span)]]
+            lines = [[(mid, -span), (mid, span)],
+                     [(mid - 3, 0), (mid + 3, 0)]]
+        elif motif == "star":
+            lines = [[(mid, -span), (mid, span)],
+                     [(mid - 3, -1), (mid + 3, 1)],
+                     [(mid - 3, 1), (mid + 3, -1)]]
+
+        for polygon in polygons:
+            draw.polygon(radial_polygon(polygon, angle),
+                         fill=identity.body)
+        for line in lines:
+            draw.line(radial_polygon(line, angle), fill=identity.light, width=1)
+        for point in points:
+            draw.point(rotate_point(angle, *point), fill=identity.glint)
+
+        # A tiny glint anchors each motif to the petal's central ridge.
+        draw.point(rotate_point(angle, mid, 0), fill=identity.glint)
 
     # Natural shadow notch along one side.
     if variation % 3 == 0:

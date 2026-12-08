@@ -16,3 +16,10 @@ def test_weighted_allocation_is_exact_and_deterministic():
     assert first.count("python") == 25
     assert first.count("javascript") == 17
     assert first.count("css") == 14
+
+
+def test_supported_languages_have_distinct_visual_motifs():
+    from solaria.language_engine import IDENTITIES
+
+    motifs = [identity.motif for identity in IDENTITIES.values()]
+    assert len(motifs) == len(set(motifs))
