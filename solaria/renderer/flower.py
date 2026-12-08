@@ -295,13 +295,15 @@ def petal_shape(length, width):
     return upper + lower[1:]
 
 
-def draw_single_petal(draw, angle, length, width, layer, variation):
+def draw_single_petal(draw, angle, length, width, layer, variation, identity=None):
     shape = petal_shape(length, width)
 
-    # Outer silhouette.
+    # A language identity recolours the complete petal, not just a surface overlay.
+    outline = identity.dark if identity else P["petal_outline"]
+    body_base = identity.body if identity else P["petal_base"]
     draw.polygon(
         radial_polygon(shape, angle),
-        fill=P["petal_outline"]
+        fill=outline
     )
 
     # Inset body.
@@ -312,11 +314,14 @@ def draw_single_petal(draw, angle, length, width, layer, variation):
 
     draw.polygon(
         radial_polygon(inner_shape, angle),
-        fill=P["petal_base"]
+        fill=body_base
     )
 
     # Inner body colour varies slightly by layer.
-    if layer == 0:
+    if identity:
+        body = identity.dark if layer == 0 else identity.body
+        light = identity.light
+    elif layer == 0:
         body = P["petal_dark"]
         light = P["petal_gold"]
     elif layer == 1:
@@ -345,10 +350,10 @@ def draw_single_petal(draw, angle, length, width, layer, variation):
 
     draw.polygon(
         radial_polygon(base, angle),
-        fill=P["petal_shadow"]
+        fill=identity.dark if identity else P["petal_shadow"]
     )
 
-    # Central golden ridge.
+    # Central ridge.
     ridge = bezier(
         (19, 0),
         (27, -width * 0.13),
@@ -374,7 +379,7 @@ def draw_single_petal(draw, angle, length, width, layer, variation):
 
     draw.line(
         radial_polygon(upper_ridge, angle),
-        fill=P["petal_highlight"],
+        fill=identity.glint if identity else P["petal_highlight"],
         width=1
     )
 
@@ -393,9 +398,9 @@ def draw_single_petal(draw, angle, length, width, layer, variation):
         )
 
         color = (
-            P["petal_cream"]
-            if index == 0
-            else P["petal_light"]
+            (identity.glint if index == 0 else identity.light)
+            if identity else
+            (P["petal_cream"] if index == 0 else P["petal_light"])
         )
 
         draw.point(
@@ -415,9 +420,34 @@ def draw_single_petal(draw, angle, length, width, layer, variation):
 
         draw.line(
             radial_polygon(vein_a, angle),
-            fill=P["petal_gold"],
+            fill=identity.light if identity else P["petal_gold"],
             width=1
         )
+
+    # Language-specific pixel grammar: distinct motifs, placed inside the petal.
+    if identity:
+        motif = identity.motif
+        for step, distance in enumerate((length * 0.48, length * 0.62, length * 0.76)):
+            offset = ((-1) ** step) * max(1, round(width * 0.16))
+            if motif == "dots":
+                pts = [(distance, offset), (distance + 2, -offset)]
+                for px, py in pts:
+                    draw.point(rotate_point(angle, px, py), fill=identity.glint)
+            elif motif == "slashes":
+                line = [(distance - 2, offset + 1), (distance + 1, -offset - 1)]
+                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
+            elif motif == "chevrons":
+                line = [(distance - 2, -2), (distance, 0), (distance - 2, 2)]
+                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
+            elif motif == "diamonds":
+                diamond = [(distance, -2), (distance + 2, 0), (distance, 2), (distance - 2, 0)]
+                draw.polygon(radial_polygon(diamond, angle), fill=identity.glint)
+            elif motif == "bars":
+                line = [(distance, -2), (distance, 2)]
+                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
+            elif motif == "waves":
+                line = [(distance - 2, 0), (distance - 1, -2), (distance + 1, 2), (distance + 2, 0)]
+                draw.line(radial_polygon(line, angle), fill=identity.glint, width=1)
 
     # Natural shadow notch along one side.
     if variation % 3 == 0:
@@ -434,7 +464,7 @@ def draw_single_petal(draw, angle, length, width, layer, variation):
 
 
 def draw_petal_layer(draw, count, angle_offset, length_range,
-                     width_range, layer, seed):
+                     width_range, layer, seed, identities=None):
 
     rng = random.Random(seed)
 
@@ -454,11 +484,21 @@ def draw_petal_layer(draw, count, angle_offset, length_range,
             length,
             width,
             layer,
-            i
+            i,
+            identities[i] if identities else None
         )
 
 
-def draw_petals(draw):
+def draw_petals(draw, language_weights=None):
+    # In Spectrum Bloom, the language distribution determines the number of
+    # petals assigned to each identity. Signature mode leaves v0.6 untouched.
+    assignments = None
+    if language_weights:
+        from solaria.language_engine import assign_petals, get_identity
+        names = assign_petals(language_weights, 22 + 19 + 15, seed=707)
+        assignments = [get_identity(name) if name else None for name in names]
+    cursor = 0
+
     # Layer 1: long outer petals.
     draw_petal_layer(
         draw,
@@ -467,8 +507,10 @@ def draw_petals(draw):
         length_range=(44, 49),
         width_range=(7, 9),
         layer=0,
-        seed=601
+        seed=601,
+        identities=assignments[cursor:cursor + 22] if assignments else None
     )
+    cursor += 22
 
     # Layer 2: overlapping middle petals.
     draw_petal_layer(
@@ -478,8 +520,10 @@ def draw_petals(draw):
         length_range=(38, 44),
         width_range=(8, 10),
         layer=1,
-        seed=602
+        seed=602,
+        identities=assignments[cursor:cursor + 19] if assignments else None
     )
+    cursor += 19
 
     # Layer 3: smaller inner petals.
     draw_petal_layer(
@@ -489,7 +533,8 @@ def draw_petals(draw):
         length_range=(31, 37),
         width_range=(6, 8),
         layer=2,
-        seed=603
+        seed=603,
+        identities=assignments[cursor:cursor + 15] if assignments else None
     )
 
 
@@ -876,7 +921,12 @@ def draw_magic(draw):
 # MAIN RENDERER
 # ============================================================
 
-def create_sunflower():
+def create_sunflower(mode="classic", languages=None, output=None):
+    """Render classic v0.6, Signature Bloom, or proportionally coloured Spectrum Bloom."""
+    mode = (mode or "classic").lower()
+    if mode not in {"classic", "signature", "spectrum"}:
+        raise ValueError("mode must be classic, signature, or spectrum")
+    language_weights = languages if mode == "spectrum" else None
     image = draw_background()
 
     draw = ImageDraw.Draw(image)
@@ -889,7 +939,7 @@ def create_sunflower():
     draw_foliage(draw)
 
     # Three layers of detailed petals.
-    draw_petals(draw)
+    draw_petals(draw, language_weights=language_weights)
 
     # Intricate seed head.
     draw_core(draw)
@@ -903,21 +953,22 @@ def create_sunflower():
         Image.Resampling.NEAREST
     )
 
-    OUTPUT.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
-
-    image.save(OUTPUT)
+    target = Path(output) if output else OUTPUT
+    if mode == "signature" and output is None:
+        target = Path("output/previews/solaria_v07_signature.png")
+    elif mode == "spectrum" and output is None:
+        target = Path("output/previews/solaria_v07_spectrum.png")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image.save(target)
 
     print()
     print("========================================")
     print("       SOLARIA — CELESTIAL BLOOM")
     print("========================================")
-    print("Version: v0.6")
+    print(f"Version: v0.7 ({mode})" if mode != "classic" else "Version: v0.6 compatibility mode")
     print(f"Base canvas: {WIDTH} x {HEIGHT}")
     print(f"Final canvas: {WIDTH * SCALE} x {HEIGHT * SCALE}")
-    print(f"Output: {OUTPUT}")
+    print(f"Output: {target}")
     print("========================================")
     print("A new bloom has awakened.")
     print()
